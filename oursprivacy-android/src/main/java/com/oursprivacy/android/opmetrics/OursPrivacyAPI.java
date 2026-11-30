@@ -70,6 +70,7 @@ public class OursPrivacyAPI {
     private boolean mTrackAutomaticEvents;
     private boolean mTrackAutomaticCrashes;
     private volatile boolean mPrivacyClearFailed;
+    private volatile boolean mDefaultClearPending;
     private CountDownLatch mPrivacyTransition;
     private final CountDownLatch mInitializationComplete = new CountDownLatch(1);
     private final List<Runnable> mPendingInitializationWork = new ArrayList<>();
@@ -164,7 +165,7 @@ public class OursPrivacyAPI {
                 }
             }
             if (defaultOptOut) {
-                optOutTracking();
+                applyDefaultOptOut();
                 synchronized (this) {
                     finishInitialization(options);
                 }
@@ -544,6 +545,37 @@ public class OursPrivacyAPI {
         }
     }
 
+    /**
+     * Applies {@code optedOutByDefault} for a launch with no stored choice. The
+     * opt-out lives in memory only: queued events are dropped and the session is
+     * disabled, but the visitor, the defaults and the stored choice are untouched,
+     * so the next launch decides again.
+     */
+    void applyDefaultOptOut() {
+        final CountDownLatch transition = beginPrivacyTransition();
+        mConsentGeneration++;
+        final List<UploadFence.Lease> active;
+        synchronized (this) {
+            mDefaultClearPending = true;
+            active = mMessages.revokeUploads();
+            mPersistence.revokeConsentInMemory();
+        }
+        try {
+            mMessages.cancelUploads(active);
+            runTrackingAndWait(() -> {
+                try {
+                    mPersistence.clearPendingEvents();
+                    mDefaultClearPending = false;
+                } finally {
+                    mMobileSession.disable();
+                }
+            });
+        } finally {
+            mMessages.awaitUploads(active);
+            endPrivacyTransition(transition);
+        }
+    }
+
     public void optInTracking() {
         if (!requireInitialized("optInTracking")) return;
         if (!awaitInitializationComplete()) return;
@@ -561,6 +593,14 @@ public class OursPrivacyAPI {
                         mPrivacyClearFailed = false;
                     } catch (RuntimeException e) {
                         OPLog.w(LOGTAG, "Unable to complete privacy clear; staying opted out", e);
+                        return;
+                    }
+                } else if (mDefaultClearPending) {
+                    try {
+                        mPersistence.clearPendingEvents();
+                        mDefaultClearPending = false;
+                    } catch (RuntimeException e) {
+                        OPLog.w(LOGTAG, "Unable to clear queued events; staying opted out", e);
                         return;
                     }
                 }

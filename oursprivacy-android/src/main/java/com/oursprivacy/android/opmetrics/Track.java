@@ -66,14 +66,10 @@ final class Track {
             mergedEvent = retainKeys(mergedEvent, CANONICAL_EVENT_PROPERTIES);
         }
 
-        // $distinct_id override lets callers pin a per-event distinct_id (replay stitching).
+        // distinct_id is always SDK-generated; a caller's $distinct_id is an ordinary property.
         final String distinctId;
-        final Object override = mergedEvent.opt("$distinct_id");
         if (fixedDistinctId != null) {
             distinctId = fixedDistinctId;
-            mergedEvent.remove("$distinct_id");
-        } else if (override instanceof String && !((String) override).isEmpty()) {
-            distinctId = (String) override;
             mergedEvent.remove("$distinct_id");
         } else {
             distinctId = UUID.randomUUID().toString();

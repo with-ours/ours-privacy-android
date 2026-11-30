@@ -53,7 +53,7 @@ Add permissions to `AndroidManifest.xml`:
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 ```
 
-**Version 3.0.0 upgrade:** Set your app's `minSdk` to at least 23 (Android 6.0) and `compileSdk` to at least 36. Version 2.0.0 supports API 21. **Current source and builds require Java 17 and `compileSdk` 37 or later** because of the current AndroidX dependencies.
+**Version 3.0.0 upgrade:** Set your app's `minSdk` to at least 23 (Android 6.0) and `compileSdk` to at least 36. Version 2.0.0 supports API 21. **Apps need `compileSdk` 36 or later and Android Gradle plugin 8.9.1 or later.** Versions 3.1.2 and 3.1.3 required `compileSdk` 37 and Android Gradle plugin 9.1 because of their AndroidX Core dependency; later versions do not.
 
 ### 2. Initialize
 
@@ -166,7 +166,7 @@ Applies your project token and bootstrap options. Must be called exactly once. P
 | `defaultEventProperties` | Merged into manual `track()` calls; canonical `$mobile_*` facts omit caller defaults. |
 | `defaultUserCustomProperties` | Merged into `userProperties.custom_properties` on every track + identify. |
 | `defaultUserConsentProperties` | Merged into `userProperties.consent`. Subject to the consent-omission guard documented in [Default Properties](#default-properties). |
-| `optedOutByDefault` | If true and no prior opt-out decision is persisted, opts the user out on first launch. |
+| `optedOutByDefault` | If true and no explicit `optOutTracking()` or `optInTracking()` choice is stored, starts this launch opted out without storing it; the visitor ID and default properties are kept. Each launch re-applies the option until the user makes an explicit choice. |
 | `onIngestRejected` | Optional listener for rejected `/ingest` items. Default off. Receives only `distinct_id` and a stable error code. |
 
 ### Core Tracking
@@ -285,7 +285,7 @@ Replaces the auto-generated `visitor_id` and sets `is_manually_set_id: true` on 
 
 #### `void trackDeepLink(String url)`
 
-Parses `url` for the six canonical UTM keys, twenty-six click-ID keys, and the `ours_visitor_id` stitch parameter. Fires `$deep_link_opened` without the original URL, replaces the attribution overlay (so stale UTMs don't leak between links), and — if `ours_visitor_id` is present — calls `setVisitorId()`.
+Parses `url` for the six canonical UTM keys, twenty-six click-ID keys, and the `ours_visitor_id` stitch parameter. Fires `$deep_link_opened` without the original URL, replaces the attribution overlay (so stale UTMs don't leak between links), and — if `ours_visitor_id` is present — calls `setVisitorId()`. Parameters with an empty value (`ours_visitor_id=`, `utm_source=`) are ignored.
 
 Attribution overlays live in `defaultProperties`, not `userProperties`.
 
@@ -295,7 +295,7 @@ Attribution overlays live in `defaultProperties`, not `userProperties`.
 
 - **`optOutTracking()`** — clears the in-flight queue, wipes the four default-property bags, rotates `visitor_id`, and persists the opt-out flag. Subsequent `track()` / `trackScreen()` / `identify()` / `flush()` calls are no-ops.
 - **`optInTracking()`** — clears the opt-out flag. With automatic events enabled and an Activity already foreground, it queues the first eligible canonical open facts before `$opt_in`; with automatic events off, it sends only `$opt_in`.
-- **`hasOptedOutTracking()`** — current persisted opt-out state.
+- **`hasOptedOutTracking()`** — current opt-out state, including an unstored `optedOutByDefault` opt-out.
 
 Consent methods wait synchronously for durable storage and transport cancellation. Revocation immediately fences uploads and skips queued work from the prior consent generation, including lifecycle timers. Opt-in uses the Activity's latest pause/resume signal to avoid opening a foreground session while the app is backgrounded.
 
@@ -340,7 +340,7 @@ Every flush is a single JSON POST to `{serverURL}/ingest` with this shape:
 ```
 
 - `visitor_id` is stable per install (or per `setVisitorId(…)`).
-- `distinct_id` is a fresh UUID per event.
+- `distinct_id` is a fresh UUID per event. A `$distinct_id` key in your properties is sent as an ordinary event property and doesn't change `distinct_id`.
 - `userProperties` is `null` when the caller passes no per-call properties and no default user bags are configured.
 - `eventProperties` includes SDK mobile metadata, except for manual events where it would exceed the key or serialized size limit.
 - Mobile occurrence time lives in `eventProperties.mobile_occurred_at`.
@@ -371,7 +371,7 @@ Yes. `setServerURL(String, ProxyServerInteractor)` lets you intercept requests f
 
 ## Development
 
-The current source requires Java 17 and Android SDK platform 37. Apps consuming an SDK built from this source must also use `compileSdk` 37 or later because of the updated AndroidX dependencies. The SDK supports API 23 and later; the demo requires API 24 and later because of Navigation 2.10.
+The current source requires Java 17. The SDK compiles against Android SDK platform 36, so apps can use `compileSdk` 36 and Android Gradle plugin 8.9.1 or later; the demo app compiles against 37.1 because of Compose 1.13. The SDK supports API 23 and later; the demo requires API 24 and later because of Navigation 2.10.
 
 **Run JVM tests, lint, and compile the demo:**
 

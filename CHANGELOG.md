@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.2.0
+
+- Apps can use the SDK with `compileSdk` 36 and Android Gradle plugin 8.9.1 or later again; 3.1.2 and 3.1.3 required `compileSdk` 37 and AGP 9.1.
+- With `optedOutByDefault(true)`, the default is no longer stored as an opt-out. It applies on each launch until the app opts in or out, and the configured `visitorId` and default properties are kept.
+- `$distinct_id` passed in event properties is sent as an ordinary property; identity comes from `setVisitorId` and `identify`.
+- Deep links with empty tracking parameters no longer clear the visitor ID or record empty attribution.
+
 ## v3.1.3
 
 - Treat HTTP redirects from the ingest endpoint as retryable instead of as a successful upload, so batches are no longer dropped.

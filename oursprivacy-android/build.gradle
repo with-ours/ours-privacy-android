@@ -6,7 +6,9 @@ plugins {
 android {
     namespace "com.oursprivacy.android"
     enableKotlin = false
-    compileSdk 37
+    // AGP writes compileSdk into the AAR as minCompileSdk, so this is the floor for consuming apps.
+    // Keep it at 36 so apps on compileSdk 36 can use the SDK.
+    compileSdk 36
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

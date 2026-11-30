@@ -77,7 +77,7 @@ final class Attribution {
     }
 
     /**
-     * Parse a URL for attribution params. Unknown query keys are dropped.
+     * Parse a URL for attribution params. Unknown query keys and empty values are dropped.
      * Returns empty bags (not null) for any section with no matches.
      */
     static Result parseAttributionFromURL(String url) {
@@ -108,7 +108,8 @@ final class Attribution {
         for (String name : names) {
             if (name == null) continue;
             final String value = uri.getQueryParameter(name);
-            if (value == null) continue;
+            // An empty value (ours_visitor_id=, utm_source=) is treated as absent.
+            if (value == null || value.isEmpty()) continue;
 
             try {
                 if (UTM_KEYS.contains(name)) {
