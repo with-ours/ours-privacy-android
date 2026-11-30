@@ -125,9 +125,9 @@ public class OursPrivacyIntegrationTest {
     @Test
     public void defaultOptOutInitializationDoesNotDeadlockQueuedPublicCalls() throws Exception {
         OursPrivacyAPI op = new OursPrivacyAPI(mContext) {
-            @Override public void optOutTracking() {
+            @Override void applyDefaultOptOut() {
                 updateDefaultEventProperties(jsonOf("during_initialization", true));
-                super.optOutTracking();
+                super.applyDefaultOptOut();
             }
         };
         mInstances.add(op);
@@ -1022,8 +1022,8 @@ public class OursPrivacyIntegrationTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         OursPrivacyAPI op = new OursPrivacyAPI(mContext, new FakeClock(),
                 CompletableFuture.completedFuture(preferences())) {
-            @Override public void optOutTracking() {
-                super.optOutTracking();
+            @Override void applyDefaultOptOut() {
+                super.applyDefaultOptOut();
                 cleared.countDown();
                 try {
                     if (!finishInitialization.await(IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
@@ -4690,7 +4690,7 @@ public class OursPrivacyIntegrationTest {
         op.initialize(TOKEN, OursPrivacyInitOptions.builder()
                 .trackAutomaticEvents(true).optedOutByDefault(true).build());
         assertTrue(op.hasOptedOutTracking());
-        assertTrue(preferences().getBoolean("opt_out", false));
+        assertFalse(preferences().contains("opt_out"));
         op.onForeground();
         op.trackScreen("Schedule");
         op.track("while_opted_out");
@@ -5689,7 +5689,7 @@ public class OursPrivacyIntegrationTest {
     }
 
     @Test
-    public void resetDuringPostRetainsNewVisitorEventWithReusedCallerDistinctId() throws Exception {
+    public void resetDuringPostRetainsNewVisitorEventWithReusedDistinctId() throws Exception {
         OursPrivacyAPI op = newApi();
         op.initialize(TOKEN, null);
         CountDownLatch captured = new CountDownLatch(1);
@@ -5699,16 +5699,20 @@ public class OursPrivacyIntegrationTest {
         mNetwork.failWith(new IOException("hold replacement"));
         mNetwork.blockNextRequest(captured, release);
         try {
-            op.track("same_event", jsonOf("$distinct_id", "caller-id"));
+            op.track("same_event");
             op.flush();
             assertTrue(captured.await(IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-            assertEquals("caller-id", mNetwork.bodyAt(0).getJSONArray("data")
-                    .getJSONObject(0).getString("distinct_id"));
+            String sentId = mNetwork.bodyAt(0).getJSONArray("data")
+                    .getJSONObject(0).getString("distinct_id");
 
             op.reset();
-            op.track("same_event", jsonOf("$distinct_id", "caller-id"));
+            awaitTracking();
+            JSONObject reused = new JSONObject(queuedEvent("same_event").toString())
+                    .put("visitor_id", op.getVisitorId());
+            ReflectionHelpers.<PersistentIdentity>getField(op, "mPersistence")
+                    .enqueueEvent(reused);
             assertEquals(2, queuedCount());
-            assertEquals("caller-id", queuedEvent("same_event").getString("distinct_id"));
+            assertEquals(sentId, queuedEvent("same_event").getString("distinct_id"));
 
             release.countDown();
             assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));

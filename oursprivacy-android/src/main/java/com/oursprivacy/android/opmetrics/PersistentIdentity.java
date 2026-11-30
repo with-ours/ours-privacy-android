@@ -480,6 +480,26 @@ import java.util.concurrent.Future;
         mCommittedMobileStates.clear();
     }
 
+    /**
+     * Default opt-out path: drops queued and held events and in-progress session
+     * state. Unlike {@link #optOutAndClear()}, it keeps {@code visitor_id}, the
+     * default bags and the stored opt-out choice.
+     */
+    synchronized void clearPendingEvents() {
+        ensureLoaded();
+        final SharedPreferences.Editor editor = editor();
+        if (editor == null) throw new IllegalStateException("SharedPreferences unavailable");
+        final String generation = UUID.randomUUID().toString();
+        editor.remove(KEY_EVENT_QUEUE);
+        editor.putString(KEY_EVENT_QUEUE_GENERATION, generation);
+        clearMobileSessions(editor, null);
+        clearHeldTracks(editor);
+        if (!editor.commit()) throw new IllegalStateException("Failed to clear queued events");
+        mEventQueue = new JSONArray();
+        mQueueGeneration = generation;
+        mCommittedMobileStates.clear();
+    }
+
     static final class MobileState {
         String sid;
         long startedAt;
