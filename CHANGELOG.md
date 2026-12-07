@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.2.1
+
+- When the SDK is initialized after an activity is already showing, events are now flushed the first time the app goes to the background.
+
 ## v3.2.0
 
 - Apps can use the SDK with `compileSdk` 36 and Android Gradle plugin 8.9.1 or later again; 3.1.2 and 3.1.3 required `compileSdk` 37 and AGP 9.1.
