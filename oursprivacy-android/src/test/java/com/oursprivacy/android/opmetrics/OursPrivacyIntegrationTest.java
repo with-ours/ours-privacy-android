@@ -3836,6 +3836,53 @@ public class OursPrivacyIntegrationTest {
     }
 
     @Test
+    public void firstBackgroundAfterDeferredInitFlushesQueuedEvents() throws Exception {
+        // Initialized after the activity resumed: registering the callbacks doesn't
+        // replay onActivityResumed, so the first callback the SDK sees is a pause.
+        OursPrivacyAPI op = newApi(new FakeClock(), preferences());
+        op.initialize(TOKEN, null);
+        OursPrivacyActivityLifecycleCallbacks callbacks =
+                ReflectionHelpers.getField(op, "mLifecycleCallbacks");
+        op.track("Queued Before Background");
+        assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
+        assertEquals(0, mNetwork.bodies().size());
+
+        callbacks.onActivityPaused(null);
+        awaitTracking();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(
+                OursPrivacyActivityLifecycleCallbacks.CHECK_DELAY + 1));
+        awaitTracking();
+        assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
+
+        assertEquals(1, count(allCapturedData(), "Queued Before Background"));
+        assertFalse(callbacks.isInForeground());
+        callbacks.onActivityResumed(null);
+        awaitTracking();
+        assertTrue(callbacks.isInForeground());
+    }
+
+    @Test
+    public void activityChangeAfterDeferredInitDoesNotFlush() throws Exception {
+        OursPrivacyAPI op = newApi(new FakeClock(), preferences());
+        op.initialize(TOKEN, null);
+        OursPrivacyActivityLifecycleCallbacks callbacks =
+                ReflectionHelpers.getField(op, "mLifecycleCallbacks");
+        op.track("Queued Before Activity Change");
+        assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
+
+        callbacks.onActivityPaused(null);
+        callbacks.onActivityResumed(null);
+        awaitTracking();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(
+                OursPrivacyActivityLifecycleCallbacks.CHECK_DELAY + 1));
+        awaitTracking();
+        assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
+
+        assertEquals(0, mNetwork.bodies().size());
+        assertTrue(callbacks.isInForeground());
+    }
+
+    @Test
     public void foregroundCheckpointEmitsEngagementWithoutBackground() throws Exception {
         FakeClock clock = new FakeClock();
         OursPrivacyAPI op = newApi(clock, preferences());

@@ -31,6 +31,9 @@ import java.lang.ref.WeakReference;
     private volatile boolean mIsForeground = false;
     private volatile boolean mPaused = true;
     private volatile boolean mActivityPaused = true;
+    // Registering the callbacks doesn't replay onActivityResumed, so when the SDK is
+    // initialized after an activity resumed, the first callback it sees is a pause.
+    private boolean mResumeSeen = false;
     private static Double sStartSessionTime;
     public static final int CHECK_DELAY = 500;
 
@@ -52,12 +55,15 @@ import java.lang.ref.WeakReference;
     @Override
     public void onActivityPaused(final Activity activity) {
         mActivityPaused = true;
+        final boolean resumedBeforeInit = !mResumeSeen;
+        mResumeSeen = true;
         MobileSession.TimePoint point = mMpInstance.captureMobileTimePoint();
         mMpInstance.requestMobilePausePoint(point);
-        mMpInstance.runLifecycleTracking(() -> collectPaused(point));
+        mMpInstance.runLifecycleTracking(() -> collectPaused(point, resumedBeforeInit));
     }
 
-    private void collectPaused(MobileSession.TimePoint entryPoint) {
+    private void collectPaused(MobileSession.TimePoint entryPoint,
+                               final boolean resumedBeforeInit) {
         cancelForegroundRetry();
         resumeTimePoint = null;
         if (entryPoint != null && mIsForeground && !backgroundPending
@@ -75,7 +81,12 @@ import java.lang.ref.WeakReference;
         mCurrentActivity = null;
 
         mHandler.postDelayed(check = mMpInstance.lifecycleTracking(() -> {
-            if (mIsForeground && mPaused) {
+            if (resumedBeforeInit && !mIsForeground && mPaused) {
+                // No foreground was recorded, so there is no session to end; this still
+                // flushes on the app's first trip to the background.
+                pendingLegacySessionProperties = null;
+                collectBackground();
+            } else if (mIsForeground && mPaused) {
                 JSONObject sessionProperties = null;
                 try {
                     double sessionLength = System.currentTimeMillis() - sStartSessionTime;
@@ -103,6 +114,7 @@ import java.lang.ref.WeakReference;
     @Override
     public void onActivityResumed(Activity activity) {
         mActivityPaused = false;
+        mResumeSeen = true;
         MobileSession.TimePoint entryPoint = mMpInstance.captureMobileTimePoint();
         mMpInstance.runLifecycleTracking(() -> collectResumed(activity, entryPoint));
     }
