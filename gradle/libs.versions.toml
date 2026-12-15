@@ -1,15 +1,13 @@
 [versions]
-agp = "9.5.2"
+agp = "9.5.3"
+# Demo only. CodeQL analyzes Kotlin below 2.4.30; a newer compiler stops its scan of the SDK too.
 kotlin = "2.4.21"
 vanniktech = "0.37.0"
-# The SDK's core stays on 1.18: core 1.19 makes every consuming app use compileSdk 37 and AGP 9.1+.
-# Keep the SDK's dependencies at or below the consumer floor: compileSdk 36 and AGP 8.9.1.
-core = "1.18.0"
-# The demo's core-ktx is separate; Compose BOM 2026.11 (demo only) requires compileSdk 37.1.
+# Demo only; the SDK has no runtime dependencies. Compose BOM 2026.11 requires compileSdk 37.1.
 core-ktx = "1.19.1"
-compose-bom = "2026.11.01"
+compose-bom = "2026.12.00"
 robolectric = "4.18.1"
-mockito = "5.24.0"
+mockito = "5.25.0"
 navigation = "2.10.2"
 lifecycle = "2.11.1"
 activity = "1.13.0"
@@ -24,8 +22,6 @@ compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "vanniktech" }
 
 [libraries]
-annotation = { module = "androidx.annotation:annotation", version = "1.11.0" }
-core = { module = "androidx.core:core", version.ref = "core" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }

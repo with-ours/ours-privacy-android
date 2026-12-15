@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.2.2
+
+- The SDK no longer adds any libraries to your app: the unused `androidx.core` and `androidx.annotation` dependencies are gone. If your app uses either without declaring it, add it to your own dependencies.
+
 ## v3.2.1
 
 - When the SDK is initialized after an activity is already showing, events are now flushed the first time the app goes to the background.
