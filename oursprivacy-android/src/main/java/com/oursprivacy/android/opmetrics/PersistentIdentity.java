@@ -17,11 +17,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
 /**
- * Single source of truth for persisted SDK state:
+ * Single source of truth for SDK state. Everything is persisted except the default bags:
  * <ul>
  *   <li>{@code visitor_id} (UUID per install) + {@code is_manually_set_id} flag
  *   <li>opt-out flag
- *   <li>The four default-property bags: event, user-custom, user-consent, attribution
+ *   <li>The four default-property bags: event, user-custom, user-consent, attribution (memory only)
  *   <li>In-memory event queue, snapshotted to a single SharedPreferences JSON blob on each mutation
  * </ul>
  */
@@ -34,15 +34,14 @@ import java.util.concurrent.Future;
     private static final String KEY_VISITOR_ID = "visitor_id";
     private static final String KEY_IS_MANUALLY_SET_ID = "is_manually_set_id";
     private static final String KEY_OPT_OUT = "opt_out";
-    private static final String KEY_DEFAULT_EVENT_PROPERTIES = "default_event_properties";
-    private static final String KEY_DEFAULT_USER_CUSTOM_PROPERTIES = "default_user_custom_properties";
-    private static final String KEY_DEFAULT_USER_CONSENT_PROPERTIES = "default_user_consent_properties";
-    private static final String KEY_ATTRIBUTION_DEFAULT_PROPERTIES = "attribution_default_properties";
     private static final String KEY_EVENT_QUEUE = "event_queue";
     private static final String KEY_EVENT_QUEUE_GENERATION = "event_queue_generation";
     private static final String KEY_MOBILE_SESSION_PREFIX = "mobile_session_";
     private static final String KEY_HELD_TRACKS_PREFIX = "held_tracks_";
     private static final String KEY_INDEXED_INGEST_PREFIX = "indexed_ingest_";
+    private static final String[] LEGACY_DEFAULT_PROPERTY_KEYS = {
+            "default_event_properties", "default_user_custom_properties",
+            "default_user_consent_properties", "attribution_default_properties"};
     static final String QUEUED_MANUAL_ID = "_is_manually_set_id";
 
     private final Future<SharedPreferences> mPrefsLoader;
@@ -149,26 +148,22 @@ import java.util.concurrent.Future;
     synchronized void updateDefaultEventProperties(JSONObject merge) {
         ensureLoaded();
         mergeOnto(mDefaultEventProperties, merge);
-        persist(KEY_DEFAULT_EVENT_PROPERTIES, mDefaultEventProperties);
     }
 
     synchronized void updateDefaultUserCustomProperties(JSONObject merge) {
         ensureLoaded();
         mergeOnto(mDefaultUserCustomProperties, merge);
-        persist(KEY_DEFAULT_USER_CUSTOM_PROPERTIES, mDefaultUserCustomProperties);
     }
 
     synchronized void updateDefaultUserConsentProperties(JSONObject merge) {
         ensureLoaded();
         mergeOnto(mDefaultUserConsentProperties, merge);
-        persist(KEY_DEFAULT_USER_CONSENT_PROPERTIES, mDefaultUserConsentProperties);
     }
 
     /** Deep-link attribution replaces (not merges) prior attribution defaults. */
     synchronized void replaceAttributionDefaultProperties(JSONObject replacement) {
         ensureLoaded();
         mAttributionDefaultProperties = replacement == null ? new JSONObject() : replacement;
-        persist(KEY_ATTRIBUTION_DEFAULT_PROPERTIES, mAttributionDefaultProperties);
     }
 
     // ---------- event queue ----------
@@ -385,19 +380,11 @@ import java.util.concurrent.Future;
         if (editor == null) throw new IllegalStateException("SharedPreferences unavailable");
         editor.putString(KEY_VISITOR_ID, visitorId);
         editor.putBoolean(KEY_IS_MANUALLY_SET_ID, true);
-        editor.remove(KEY_DEFAULT_EVENT_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CUSTOM_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CONSENT_PROPERTIES);
-        editor.remove(KEY_ATTRIBUTION_DEFAULT_PROPERTIES);
         if (!editor.commit()) {
             SharedPreferences.Editor rollback = editor();
             if (rollback != null) {
                 rollback.putString(KEY_VISITOR_ID, mVisitorId)
                         .putBoolean(KEY_IS_MANUALLY_SET_ID, mIsManuallySetId)
-                        .putString(KEY_DEFAULT_EVENT_PROPERTIES, mDefaultEventProperties.toString())
-                        .putString(KEY_DEFAULT_USER_CUSTOM_PROPERTIES, mDefaultUserCustomProperties.toString())
-                        .putString(KEY_DEFAULT_USER_CONSENT_PROPERTIES, mDefaultUserConsentProperties.toString())
-                        .putString(KEY_ATTRIBUTION_DEFAULT_PROPERTIES, mAttributionDefaultProperties.toString())
                         .commit();
             }
             throw new IllegalStateException("Failed to persist reset");
@@ -427,10 +414,6 @@ import java.util.concurrent.Future;
         }
         editor.putString(KEY_VISITOR_ID, mVisitorId);
         editor.putBoolean(KEY_IS_MANUALLY_SET_ID, true);
-        editor.remove(KEY_DEFAULT_EVENT_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CUSTOM_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CONSENT_PROPERTIES);
-        editor.remove(KEY_ATTRIBUTION_DEFAULT_PROPERTIES);
         editor.remove(KEY_EVENT_QUEUE);
         editor.putString(KEY_EVENT_QUEUE_GENERATION, mQueueGeneration);
         clearMobileSessions(editor, retainedKey);
@@ -449,7 +432,7 @@ import java.util.concurrent.Future;
      * effectively forgotten on the next event lifecycle.
      */
     synchronized void optOutAndClear() {
-        optOutAndClear(UUID.randomUUID().toString(), false);
+        optOutAndClear(UUID.randomUUID().toString(), true);
     }
 
     synchronized void optOutAndClear(String visitorId, boolean manuallySet) {
@@ -467,10 +450,6 @@ import java.util.concurrent.Future;
         if (editor == null) throw new IllegalStateException("SharedPreferences unavailable");
         editor.putString(KEY_VISITOR_ID, mVisitorId);
         editor.putBoolean(KEY_IS_MANUALLY_SET_ID, mIsManuallySetId);
-        editor.remove(KEY_DEFAULT_EVENT_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CUSTOM_PROPERTIES);
-        editor.remove(KEY_DEFAULT_USER_CONSENT_PROPERTIES);
-        editor.remove(KEY_ATTRIBUTION_DEFAULT_PROPERTIES);
         editor.remove(KEY_EVENT_QUEUE);
         editor.putString(KEY_EVENT_QUEUE_GENERATION, mQueueGeneration);
         clearMobileSessions(editor, null);
@@ -744,10 +723,7 @@ import java.util.concurrent.Future;
         if (prefs.contains(KEY_OPT_OUT)) {
             mOptOut = prefs.getBoolean(KEY_OPT_OUT, false);
         }
-        mDefaultEventProperties = readJsonObject(prefs, KEY_DEFAULT_EVENT_PROPERTIES);
-        mDefaultUserCustomProperties = readJsonObject(prefs, KEY_DEFAULT_USER_CUSTOM_PROPERTIES);
-        mDefaultUserConsentProperties = readJsonObject(prefs, KEY_DEFAULT_USER_CONSENT_PROPERTIES);
-        mAttributionDefaultProperties = readJsonObject(prefs, KEY_ATTRIBUTION_DEFAULT_PROPERTIES);
+        deleteStoredDefaultProperties(prefs);
         mEventQueue = readJsonArray(prefs, KEY_EVENT_QUEUE);
         JSONArray migrated = new JSONArray();
         try {
@@ -781,6 +757,18 @@ import java.util.concurrent.Future;
         mLoaded = true;
     }
 
+    /** Earlier versions stored the default-property bags, which now last for one launch. */
+    private static void deleteStoredDefaultProperties(SharedPreferences prefs) {
+        final SharedPreferences.Editor editor = prefs.edit();
+        boolean found = false;
+        for (String key : LEGACY_DEFAULT_PROPERTY_KEYS) {
+            if (!prefs.contains(key)) continue;
+            editor.remove(key);
+            found = true;
+        }
+        if (found) editor.apply();
+    }
+
     private SharedPreferences.Editor editor() {
         SharedPreferences prefs = preferences();
         return prefs == null ? null : prefs.edit();
@@ -796,14 +784,6 @@ import java.util.concurrent.Future;
             OPLog.e(LOGTAG, "Interrupted getting SharedPreferences", e);
         }
         return null;
-    }
-
-    private void persist(String key, JSONObject value) {
-        final SharedPreferences.Editor editor = editor();
-        if (editor != null) {
-            editor.putString(key, value.toString());
-            editor.apply();
-        }
     }
 
     private void persistQueue() {

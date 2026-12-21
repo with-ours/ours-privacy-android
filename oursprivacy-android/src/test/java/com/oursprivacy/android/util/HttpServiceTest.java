@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPInputStream;
 
 public class HttpServiceTest {
     @Test
@@ -199,6 +202,36 @@ public class HttpServiceTest {
             server.get(3, TimeUnit.SECONDS);
         } finally {
             releaseServer.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    public void gzipRequestsAreLabelledAndReadable() throws Exception {
+        String body = "{\"event\":\"caf\u00e9\"}";
+        ExecutorService threads = Executors.newSingleThreadExecutor();
+        try (ServerSocket listener = new ServerSocket(0)) {
+            Future<String> received = threads.submit(() -> {
+                try (Socket socket = listener.accept()) {
+                    DataInputStream input = new DataInputStream(socket.getInputStream());
+                    StringBuilder headers = new StringBuilder();
+                    while (headers.indexOf("\r\n\r\n") < 0) headers.append((char) input.readByte());
+                    String head = headers.toString().toLowerCase();
+                    assertTrue(head, head.contains("content-encoding: gzip"));
+                    byte[] payload = new byte[Integer.parseInt(
+                            head.split("content-length: ")[1].split("\r\n")[0])];
+                    input.readFully(payload);
+                    socket.getOutputStream().write(
+                            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".getBytes(StandardCharsets.UTF_8));
+                    socket.getOutputStream().flush();
+                    return new String(new GZIPInputStream(new ByteArrayInputStream(payload))
+                            .readAllBytes(), StandardCharsets.UTF_8);
+                }
+            });
+            assertArrayEquals("ok".getBytes(StandardCharsets.UTF_8), new HttpService(true).performRequest(
+                    "http://127.0.0.1:" + listener.getLocalPort() + "/ingest", null, null, body, null));
+            assertEquals(body, received.get(5, TimeUnit.SECONDS));
+        } finally {
             threads.shutdownNow();
         }
     }

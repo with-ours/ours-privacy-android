@@ -68,9 +68,10 @@ public class EmptyLinkParamsContractTest {
         assertEquals(visitorId, opened.getString("visitor_id"));
         assertFalse("an empty utm_source is not sent",
                 opened.getJSONObject("defaultProperties").has("utm_source"));
-        assertFalse("an empty utm_source is not stored",
-                preferences().getString("attribution_default_properties", "{}")
-                        .contains("utm_source"));
+        mApi.track("after_link");
+        assertTrue(mApi.awaitWorkerIdle(IDLE_TIMEOUT_MS));
+        assertFalse("an empty utm_source is not kept for later events",
+                queuedEvent("after_link").toString().contains("utm_source"));
     }
 
     @Test
