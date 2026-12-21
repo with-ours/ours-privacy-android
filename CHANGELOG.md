@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.2.3
+
+- **Set default properties on every launch.** Default event, user, and consent properties now last until the app process ends and are no longer written to storage, the same as on our other mobile SDKs. Attribution from a deep link applies to the launch that opened it.
+- `$ae_crashed_reason` is now only the exception's type, such as `java.lang.IllegalStateException`, without its message.
+- Uploads work again when gzip is turned on.
+- Automatic uploads now wait as long as the server asks after an error.
+- The visitor ID created by `optOutTracking()` is now marked as manually set, the same as after `reset()`.
+- Logs no longer contain event names, event data, exception messages, or URLs.
+- Initializing the SDK no longer leaves idle threads behind.
+
 ## v3.2.2
 
 - The SDK no longer adds any libraries to your app: the unused `androidx.core` and `androidx.annotation` dependencies are gone. If your app uses either without declaring it, add it to your own dependencies.

@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
 import android.os.Process;
+import android.os.SystemClock;
 
 import com.oursprivacy.android.util.HttpService;
 import com.oursprivacy.android.util.OPLog;
@@ -100,6 +101,14 @@ import java.util.concurrent.TimeUnit;
         mWorker.runMessage(m);
     }
 
+    /** Uploads once the queue reaches the bulk limit, unless the server asked to wait. */
+    void flushIfFull() {
+        if (mPersistence.getQueueSize() < mConfig.getBulkUploadLimit()) return;
+        final Message m = Message.obtain();
+        m.what = FLUSH_IF_FULL;
+        mWorker.runMessage(m);
+    }
+
     void clearQueue() {
         final Message m = Message.obtain();
         m.what = CLEAR_QUEUE;
@@ -162,6 +171,8 @@ import java.util.concurrent.TimeUnit;
         private String malformedHead;
         private int malformedAttempts;
         private final long mFlushInterval;
+        // Worker thread only. Uptime before which the server asked for no automatic uploads.
+        private long mRetryAtUptimeMs;
 
         Worker() {
             final HandlerThread thread = new HandlerThread(
@@ -179,7 +190,7 @@ import java.util.concurrent.TimeUnit;
         void runMessage(Message msg) {
             synchronized (mHandlerLock) {
                 if (mHandler == null) {
-                    OPLog.i(LOGTAG, "Worker is dead; dropping message " + msg);
+                    OPLog.i(LOGTAG, "Worker is dead; dropping message " + msg.what);
                 } else {
                     mHandler.sendMessage(msg);
                 }
@@ -209,15 +220,16 @@ import java.util.concurrent.TimeUnit;
                         case ENQUEUE_EVENT: {
                             final QueuedEvent queued = (QueuedEvent) msg.obj;
                             mPersistence.enqueueIfAllowed(queued.event, queued.generation);
-                            if (mPersistence.getQueueSize() >= mConfig.getBulkUploadLimit()) {
-                                sendBatch();
-                            }
+                            if (shouldFlushFullQueue()) sendBatch();
+                            break;
+                        }
+                        case FLUSH_IF_FULL: {
+                            if (shouldFlushFullQueue()) flushAndReschedule();
                             break;
                         }
                         case FLUSH:
                         case FLUSH_PERIODIC: {
-                            sendBatch();
-                            scheduleFlush(mFlushInterval);
+                            flushAndReschedule();
                             break;
                         }
                         case CLEAR_QUEUE: {
@@ -253,11 +265,22 @@ import java.util.concurrent.TimeUnit;
             }
         }
 
+        private boolean shouldFlushFullQueue() {
+            return mPersistence.getQueueSize() >= mConfig.getBulkUploadLimit()
+                    && SystemClock.uptimeMillis() >= mRetryAtUptimeMs;
+        }
+
+        private void flushAndReschedule() {
+            sendBatch();
+            scheduleFlush(Math.max(mFlushInterval, mRetryAtUptimeMs - SystemClock.uptimeMillis()));
+        }
+
         private void sendBatch() {
             final RemoteService poster = getPoster();
             if (!poster.isOnline(mContext, mConfig.getOfflineMode())) {
                 return;
             }
+            mRetryAtUptimeMs = 0;
 
             final int batchSize = mConfig.getFlushBatchSize();
             while (mPersistence.getQueueSize() > 0) {
@@ -329,7 +352,8 @@ import java.util.concurrent.TimeUnit;
                     reportRejections(acknowledgment, lease);
                 } catch (final ServiceUnavailableException e) {
                     OPLog.v(LOGTAG, "Service unavailable; backing off " + e.getRetryAfter() + "s");
-                    final long retryMs = Math.max(1000L, e.getRetryAfter() * 1000L);
+                    final long retryMs = Math.max(mFlushInterval, e.getRetryAfter() * 1000L);
+                    mRetryAtUptimeMs = SystemClock.uptimeMillis() + retryMs;
                     scheduleFlush(retryMs);
                     return;
                 } catch (final RemoteService.HttpStatusException e) {
@@ -518,6 +542,7 @@ import java.util.concurrent.TimeUnit;
     private static final int SENTINEL = 4;
     private static final int FLUSH_PERIODIC = 5;
     private static final int BARRIER = 6;
+    private static final int FLUSH_IF_FULL = 7;
 
     private static final String LOGTAG = "OursPrivacy.Analytics";
 }

@@ -1,8 +1,6 @@
 package com.oursprivacy.android.opmetrics;
 
 import java.util.concurrent.Callable;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 
@@ -15,14 +13,11 @@ import android.content.SharedPreferences;
         void onPrefsLoaded(SharedPreferences prefs);
     }
 
-    public SharedPreferencesLoader() {
-        mExecutor = Executors.newSingleThreadExecutor();
-    }
-
     public Future<SharedPreferences> loadPreferences(Context context, String name, OnPrefsLoadedListener listener) {
         final LoadSharedPreferences loadSharedPrefs = new LoadSharedPreferences(context, name, listener);
         final FutureTask<SharedPreferences> task = new FutureTask<SharedPreferences>(loadSharedPrefs);
-        mExecutor.execute(task);
+        // A plain thread ends with its task; an executor would keep an idle one for the app's lifetime.
+        new Thread(task, "com.oursprivacy.android.PrefsLoader").start();
         return task;
     }
 
@@ -46,6 +41,4 @@ import android.content.SharedPreferences;
         private final String mPrefsName;
         private final OnPrefsLoadedListener mListener;
     }
-
-    private final Executor mExecutor;
 }

@@ -334,7 +334,7 @@ public class OursPrivacyAPI {
             final JSONObject item = Track.composeTrackEvent(eventName, eventProperties, wireUser, ctx);
             enqueueTrackItem(item);
         } catch (JSONException e) {
-            OPLog.e(LOGTAG, "Failed to compose track event " + eventName, e);
+            OPLog.e(LOGTAG, "Failed to compose track event", e);
         }
     }
 
@@ -991,9 +991,7 @@ public class OursPrivacyAPI {
                 JSONObject item = Track.composeTrackEvent(fact.eventName(),
                         fact.eventProperties(), null, context, fact.id());
                 if (!mPersistence.enqueueMobileFact(mToken, fact.id(), item)) return;
-                if (mPersistence.getQueueSize() >= mConfig.getBulkUploadLimit()) {
-                    mMessages.flushNow();
-                }
+                mMessages.flushIfFull();
             } catch (JSONException | IllegalStateException e) {
                 OPLog.w(LOGTAG, "Unable to queue mobile fact; will retry", e);
                 return;
@@ -1012,9 +1010,7 @@ public class OursPrivacyAPI {
         while (mPersistence.hasHeldTracks(mToken)) {
             try {
                 if (!mPersistence.moveReadyHeldTrack(mToken)) return true;
-                if (mPersistence.getQueueSize() >= mConfig.getBulkUploadLimit()) {
-                    mMessages.flushNow();
-                }
+                mMessages.flushIfFull();
             } catch (IllegalStateException e) {
                 OPLog.w(LOGTAG, "Unable to queue held event; will retry", e);
                 return false;

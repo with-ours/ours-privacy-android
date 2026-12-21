@@ -153,7 +153,7 @@ public class OursPrivacyIntegrationTest {
             assertTrue(op.hasOptedOutTracking());
             assertEquals("configured-visitor", op.getVisitorId());
             assertEquals(0, queuedCount());
-            assertTrue(preferences().getString("default_event_properties", "").contains("configured"));
+            assertTrue(defaultEventProperties(op).contains("configured"));
         } finally {
             ReflectionHelpers.<CountDownLatch>getField(op, "mInitializationComplete").countDown();
             init.join(IDLE_TIMEOUT_MS);
@@ -571,6 +571,11 @@ public class OursPrivacyIntegrationTest {
         assertEquals("next-visitor", find(data, "after_identity").getString("visitor_id"));
     }
 
+    private static String defaultEventProperties(OursPrivacyAPI op) {
+        PersistentIdentity identity = ReflectionHelpers.getField(op, "mPersistence");
+        return identity.getDefaultEventProperties().toString();
+    }
+
     @Test
     public void failedResetRecoversWithoutChangingConsentOrDroppingQueuedEvents() throws Exception {
         AtomicBoolean failReset = new AtomicBoolean();
@@ -580,8 +585,8 @@ public class OursPrivacyIntegrationTest {
             AtomicBoolean reset = new AtomicBoolean();
             return Proxy.newProxyInstance(SharedPreferences.Editor.class.getClassLoader(),
                     new Class<?>[]{SharedPreferences.Editor.class}, (proxy, method, args) -> {
-                        if ("remove".equals(method.getName())
-                                && "default_event_properties".equals(args[0])) reset.set(true);
+                        if ("putBoolean".equals(method.getName())
+                                && "is_manually_set_id".equals(args[0])) reset.set(true);
                         Object result = method.invoke(editor, args);
                         if ("commit".equals(method.getName()) && reset.get()
                                 && failReset.getAndSet(false)) return false;
@@ -1004,10 +1009,8 @@ public class OursPrivacyIntegrationTest {
             op.flush();
             assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
             assertEquals(0, mNetwork.callCount());
-            assertFalse(preferences().getString("default_event_properties", "")
-                    .contains("ignored"));
-            assertTrue(preferences().getString("default_event_properties", "")
-                    .contains("configured"));
+            assertFalse(defaultEventProperties(op).contains("ignored"));
+            assertTrue(defaultEventProperties(op).contains("configured"));
         } finally {
             releaseWipe.countDown();
             init.join(IDLE_TIMEOUT_MS);
@@ -1598,7 +1601,7 @@ public class OursPrivacyIntegrationTest {
 
         JSONArray data = allCapturedData();
         assertEquals(1, count(data, AutomaticEvents.APP_CRASHED));
-        assertEquals(crash.toString(), find(data, AutomaticEvents.APP_CRASHED)
+        assertEquals("java.lang.IllegalStateException", find(data, AutomaticEvents.APP_CRASHED)
                 .getJSONObject("eventProperties").getString(AutomaticEvents.APP_CRASHED_REASON));
         assertEquals(0, count(data, "$mobile_app_open"));
     }
@@ -6339,7 +6342,7 @@ public class OursPrivacyIntegrationTest {
         op.optInTracking();
         op.flush();
         assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
-        assertFalse(mNetwork.bodyAt(0).getBoolean("is_manually_set_id"));
+        assertTrue(mNetwork.bodyAt(0).getBoolean("is_manually_set_id"));
         assertNotEquals("before-opt-out", op.getVisitorId());
         assertEquals(0, count(allCapturedData(), "queued_before_opt_out"));
         assertEquals(0, count(allCapturedData(), "dropped_after_opt_out"));

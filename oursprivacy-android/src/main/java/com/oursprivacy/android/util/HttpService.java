@@ -113,7 +113,7 @@ public final class HttpService implements RemoteService {
                                  SSLSocketFactory socketFactory,
                                  RequestCancellation cancellation)
             throws ServiceUnavailableException, IOException {
-        OPLog.v(LOGTAG, "Attempting request to " + endpointUrl);
+        OPLog.v(LOGTAG, "Attempting request");
         if (body == null) {
             throw new IOException("HttpService.performRequest called with null body");
         }
@@ -160,11 +160,13 @@ public final class HttpService implements RemoteService {
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 connection.setRequestProperty("Accept", "application/json");
 
+                // Headers are fixed once the output stream opens.
+                if (mShouldGzip) connection.setRequestProperty("Content-Encoding", "gzip");
+
                 final byte[] payload = body.getBytes(StandardCharsets.UTF_8);
                 out = connection.getOutputStream();
                 checkNotCancelled(cancellation);
                 if (mShouldGzip) {
-                    connection.setRequestProperty("Content-Encoding", "gzip");
                     final GZIPOutputStream gz = new GZIPOutputStream(new BufferedOutputStream(out));
                     gz.write(payload);
                     gz.flush();

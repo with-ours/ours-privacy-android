@@ -159,7 +159,7 @@ Applies your project token and bootstrap options. Must be called exactly once. P
 | Field | Notes |
 | --- | --- |
 | `trackAutomaticEvents` | Emit the canonical `$mobile_*` lifecycle facts and legacy `$app_open`, `$ae_first_open`, `$ae_session`, and `$ae_updated`. Default false. Does not collect screen names. |
-| `trackAutomaticCrashes` | Capture uncaught exceptions as legacy `$ae_crashed` events with `$ae_crashed_reason`. Default false; independent of `trackAutomaticEvents`. |
+| `trackAutomaticCrashes` | Capture uncaught exceptions as legacy `$ae_crashed` events. `$ae_crashed_reason` is the exception's type, such as `java.lang.IllegalStateException`, never its message. Default false; independent of `trackAutomaticEvents`. |
 | `serverURL` | Override the ingest base URL. |
 | `visitorId` | Pre-set a `visitor_id`. Sets `is_manually_set_id: true`. |
 | `initialURL` | Parsed as a deep link on init (UTM + click IDs). Respects opt-out. |
@@ -256,7 +256,7 @@ During migration, the enabled lifecycle path also emits legacy `$app_open`, `$ae
 
 ### Default Properties
 
-The SDK maintains three caller-controlled bags merged into manual tracks and identify events:
+The SDK maintains three caller-controlled bags merged into manual tracks and identify events. They last until the app process ends and are never written to storage, so set them on every launch:
 
 - **`updateDefaultEventProperties(JSONObject)`** → merged into `eventProperties` on every `track()`.
 - **`updateDefaultUserCustomProperties(JSONObject)`** → merged into `userProperties.custom_properties`.
@@ -269,7 +269,7 @@ The SDK maintains three caller-controlled bags merged into manual tracks and ide
 | `setServerURL(String)` | `https://cdn.oursprivacy.com` | Proxy support via `setServerURL(String, ProxyServerInteractor)`. |
 | `setFlushBatchSize(int)` | 50 | Clamped to `[1, 50]`. |
 | `setFlushOnBackground(boolean)` | true | Flush when the app moves to background. |
-| `setLoggingEnabled(boolean)` | false | Verbose worker logging. |
+| `setLoggingEnabled(boolean)` | false | Verbose worker logging. SDK logs never contain event names, properties, visitor IDs, your token, or URLs. |
 
 ### Identity
 
@@ -293,7 +293,7 @@ Attribution overlays live in `defaultProperties`, not `userProperties`.
 
 ### Privacy Controls
 
-- **`optOutTracking()`** — clears the in-flight queue, wipes the four default-property bags, rotates `visitor_id`, and persists the opt-out flag. Subsequent `track()` / `trackScreen()` / `identify()` / `flush()` calls are no-ops.
+- **`optOutTracking()`** — clears the in-flight queue, wipes the four default-property bags, rotates `visitor_id`, and persists the opt-out flag. The new ID is marked as manually set, the same as after `reset()`. Subsequent `track()` / `trackScreen()` / `identify()` / `flush()` calls are no-ops.
 - **`optInTracking()`** — clears the opt-out flag. With automatic events enabled and an Activity already foreground, it queues the first eligible canonical open facts before `$opt_in`; with automatic events off, it sends only `$opt_in`.
 - **`hasOptedOutTracking()`** — current opt-out state, including an unstored `optedOutByDefault` opt-out.
 

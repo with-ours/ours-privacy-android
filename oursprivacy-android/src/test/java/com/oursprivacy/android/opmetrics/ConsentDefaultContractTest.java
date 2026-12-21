@@ -80,8 +80,6 @@ public class ConsentDefaultContractTest {
         op.track("while_opted_out");
         assertTrue(op.awaitWorkerIdle(IDLE_TIMEOUT_MS));
         assertEquals("nothing is queued while opted out by default", 0, queue().length());
-        assertTrue("configured default event properties are kept",
-                preferences().getString("default_event_properties", "").contains("trial"));
 
         op.optInTracking();
         op.track("after_opt_in");

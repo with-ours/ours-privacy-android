@@ -39,7 +39,8 @@ public final class ExceptionHandler implements Thread.UncaughtExceptionHandler {
             if (instance != null && instance.getTrackAutomaticCrashes()
                     && !instance.hasOptedOutTracking()) {
                 final JSONObject props = new JSONObject();
-                props.put(AutomaticEvents.APP_CRASHED_REASON, e.toString());
+                // The type only: an exception's message can quote customer data.
+                props.put(AutomaticEvents.APP_CRASHED_REASON, e.getClass().getName());
                 instance.track(AutomaticEvents.APP_CRASHED, props);
             }
         } catch (Throwable ignored) {
